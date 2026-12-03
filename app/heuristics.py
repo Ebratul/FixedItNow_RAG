@@ -13,41 +13,99 @@ import re
 from app.schemas import DIVISIONS, MAX_BUDGET_BDT, MIN_BUDGET_BDT
 from app.text import ascii_digits
 
+# Division names, districts and well-known areas, each mapped to its division (the directory filters by division).
+# Same lists as the web app's smart search (frontend/src/lib/smart-query.ts); keep them in step.
 _DIVISION_WORDS: dict[str, tuple[str, ...]] = {
-    "Dhaka": ("dhaka", "dacca", "ঢাকা"),
-    "Chattogram": ("chattogram", "chittagong", "chottogram", "ctg", "চট্টগ্রাম", "চট্রগ্রাম"),
-    "Rajshahi": ("rajshahi", "রাজশাহী"),
-    "Khulna": ("khulna", "খুলনা"),
-    "Barishal": ("barishal", "barisal", "বরিশাল"),
-    "Sylhet": ("sylhet", "sileti", "সিলেট"),
-    "Rangpur": ("rangpur", "রংপুর"),
-    "Mymensingh": ("mymensingh", "mymensing", "ময়মনসিংহ"),
+    "Dhaka": (
+        "dhaka", "dacca", "ঢাকা", "gazipur", "narayanganj", "narsingdi", "manikganj", "munshiganj", "tangail",
+        "kishoreganj", "faridpur", "gopalganj", "madaripur", "rajbari", "shariatpur", "savar", "keraniganj", "tongi",
+        "mirpur", "uttara", "dhanmondi", "gulshan", "banani", "baridhara", "bashundhara", "mohammadpur", "motijheel",
+        "badda", "rampura", "khilgaon", "malibagh", "mohakhali", "farmgate", "tejgaon", "shyamoli", "jatrabari", "wari",
+        "lalbagh", "old dhaka", "puran dhaka", "banasree", "aftabnagar", "mugda", "basabo", "kafrul", "pallabi",
+        "গাজীপুর", "নারায়ণগঞ্জ", "মিরপুর", "উত্তরা", "ধানমন্ডি", "গুলশান",
+    ),
+    "Chattogram": (
+        "chattogram", "chittagong", "chottogram", "ctg", "চট্টগ্রাম", "চট্রগ্রাম", "cox's bazar", "coxs bazar",
+        "cox bazar", "cumilla", "comilla", "feni", "noakhali", "lakshmipur", "laxmipur", "chandpur", "brahmanbaria",
+        "rangamati", "khagrachari", "bandarban", "agrabad", "halishahar", "nasirabad", "panchlaish", "khulshi",
+        "কুমিল্লা", "কক্সবাজার", "ফেনী", "নোয়াখালী",
+    ),
+    "Rajshahi": (
+        "rajshahi", "রাজশাহী", "bogura", "bogra", "pabna", "sirajganj", "natore", "naogaon", "chapainawabganj",
+        "chapai nawabganj", "joypurhat", "বগুড়া", "পাবনা",
+    ),
+    "Khulna": (
+        "khulna", "খুলনা", "jashore", "jessore", "satkhira", "bagerhat", "kushtia", "jhenaidah", "magura", "narail",
+        "chuadanga", "meherpur", "যশোর", "কুষ্টিয়া",
+    ),
+    "Barishal": ("barishal", "barisal", "বরিশাল", "bhola", "patuakhali", "pirojpur", "jhalokati", "jhalakathi", "barguna"),
+    "Sylhet": ("sylhet", "sileti", "সিলেট", "moulvibazar", "maulvibazar", "habiganj", "sunamganj", "sreemangal", "srimangal"),
+    "Rangpur": (
+        "rangpur", "রংপুর", "dinajpur", "kurigram", "gaibandha", "nilphamari", "lalmonirhat", "thakurgaon", "panchagarh",
+        "saidpur", "দিনাজপুর",
+    ),
+    "Mymensingh": ("mymensingh", "mymensing", "ময়মনসিংহ", "jamalpur", "sherpur", "netrokona", "netrakona"),
 }
 
-# Keyed by the seeded category slugs; a slug missing from the live catalogue is ignored.
+# Keyed by the seeded category slugs; a slug missing from the live catalogue is ignored. English, Banglish, Bangla.
 _CATEGORY_WORDS: dict[str, tuple[str, ...]] = {
-    "electrical": ("electrician", "electric", "wiring", "wire", "switchboard", "ইলেকট্রিশিয়ান", "ইলেকট্রিক", "বিদ্যুৎ", "ওয়ারিং"),
-    "plumbing": ("plumber", "plumbing", "pipe", "leak", "faucet", "প্লাম্বার", "পাইপ", "লিক", "ট্যাপ"),
-    "ac-repair": ("ac technician", "ac repair", "ac service", "air conditioner", "air conditioning", "এসি", "এয়ার কন্ডিশনার"),
-    "home-cleaning": ("cleaning", "cleaner", "deep clean", "পরিষ্কার", "ক্লিনিং"),
-    "appliance-repair": ("washing machine", "fridge", "refrigerator", "oven", "microwave", "ওয়াশিং মেশিন", "ফ্রিজ", "রেফ্রিজারেটর"),
-    "painting": ("painter", "painting", "paint", "রং", "পেইন্ট"),
-    "carpentry": ("carpenter", "carpentry", "furniture", "woodwork", "কাঠমিস্ত্রি", "ফার্নিচার", "কার্পেন্টার"),
-    "moving-shifting": ("moving", "shifting", "relocation", "packers", "বাসা বদল", "শিফটিং"),
-    "pest-control": ("pest", "cockroach", "termite", "rodent", "mosquito", "তেলাপোকা", "উইপোকা", "পেস্ট"),
-    "computer-it": ("laptop", "computer", "desktop", "wifi", "wi-fi", "network", "router", "ল্যাপটপ", "কম্পিউটার"),
+    "electrical": (
+        "electrician", "electrical", "electric", "electricity", "wiring", "rewiring", "wire", "switchboard", "switch board",
+        "socket", "fuse", "circuit breaker", "light fitting", "ceiling fan", "fan repair", "current mistri", "bijli",
+        "electric mistri", "ইলেকট্রিশিয়ান", "ইলেকট্রিক", "বিদ্যুৎ", "ওয়ারিং", "বৈদ্যুতিক",
+    ),
+    "plumbing": (
+        "plumber", "plumbing", "pipe", "pipeline", "leak", "leakage", "faucet", "tap", "basin", "commode", "toilet",
+        "drain", "water tank", "water line", "pani pore", "pani porche", "pani lik", "kol mistri", "plumbing mistri",
+        "প্লাম্বার", "পাইপ", "লিক", "ট্যাপ", "পানি পড়",
+    ),
+    "ac-repair": (
+        "ac", "a/c", "air conditioner", "air conditioning", "aircon", "air con", "ac service", "ac servicing", "ac repair",
+        "ac technician", "ac mistri", "এসি", "এয়ার কন্ডিশনার",
+    ),
+    "home-cleaning": (
+        "cleaning", "cleaner", "clean", "deep clean", "deep cleaning", "house cleaning", "home cleaning", "sofa cleaning",
+        "carpet cleaning", "kitchen cleaning", "bathroom cleaning", "porishkar", "পরিষ্কার", "ক্লিনিং",
+    ),
+    "appliance-repair": (
+        "washing machine", "fridge", "refrigerator", "freezer", "oven", "microwave", "geyser", "water heater",
+        "appliance", "ওয়াশিং মেশিন", "ফ্রিজ", "রেফ্রিজারেটর", "মাইক্রোওয়েভ",
+    ),
+    # Not "রং": it is also the start of "রংপুর" (Rangpur).
+    "painting": ("painter", "painting", "paint", "wall paint", "rong", "rong mistri", "rong korte", "পেইন্ট", "রঙ"),
+    "carpentry": (
+        "carpenter", "carpentry", "furniture", "woodwork", "wood work", "door repair", "cabinet", "kath mistri",
+        "kather kaj", "কাঠমিস্ত্রি", "ফার্নিচার", "কার্পেন্টার", "কাঠ",
+    ),
+    "moving-shifting": (
+        "moving", "shifting", "house shifting", "home shifting", "office shifting", "relocation", "packers", "movers",
+        "basa bodol", "basha bodol", "basa shift", "বাসা বদল", "শিফটিং",
+    ),
+    "pest-control": (
+        "pest", "pest control", "cockroach", "termite", "rodent", "rat", "mosquito", "bed bug", "bedbug", "telapoka",
+        "tela poka", "uipoka", "idur", "তেলাপোকা", "উইপোকা", "ইঁদুর", "পেস্ট",
+    ),
+    "computer-it": (
+        "laptop", "computer", "desktop", "pc", "wifi", "wi-fi", "network", "networking", "router", "internet", "printer",
+        "software install", "windows install", "ল্যাপটপ", "কম্পিউটার", "ইন্টারনেট",
+    ),
 }
 
 _WORD = re.compile(r"[\w'-]+", re.UNICODE)
 _BUDGET_MARKED = re.compile(
     r"(?:under|below|within|max(?:imum)?|upto|up to|budget(?: is| of)?|less than|er moddhe|এর মধ্যে|টাকার মধ্যে|বাজেট)"
-    r"\D{0,12}(\d[\d,]*)\s*(?:k\b|হাজার|thousand)?",
+    r"\D{0,12}(\d[\d,]*)\s*(?:k\b|হাজার|hajar|thousand)?",
+    re.IGNORECASE,
+)
+# "2k er moddhe", "1500 takar moddhe", "৫০০০ টাকার মধ্যে": the marker comes after the number.
+_BUDGET_TRAILING = re.compile(
+    r"(\d[\d,]*)\s*(?:k\b|hajar|হাজার|thousand)?\s*(?:taka|tk|টাকা)?\s*(?:r |er |এর |ের )?(?:moddhe|modhye|মধ্যে|or less)",
     re.IGNORECASE,
 )
 _BUDGET_CURRENCY = re.compile(
     r"(?:৳|bdt|tk\.?|taka)\s*(\d[\d,]*)|(\d[\d,]*)\s*(?:৳|bdt|tk\b|taka|টাকা)", re.IGNORECASE
 )
-_EXPERIENCE = re.compile(r"(\d{1,2})\s*\+?\s*(?:years?|yrs?|বছর)", re.IGNORECASE)
+_EXPERIENCE = re.compile(r"(\d{1,2})\s*\+?\s*(?:years?|yrs?|bochor|bosor|বছর)", re.IGNORECASE)
 _TIME_HINT = re.compile(
     r"\b(today|tomorrow|tonight|this weekend|weekend|morning|afternoon|evening|night|monday|tuesday|wednesday|"
     r"thursday|friday|saturday|sunday|asap|urgent)\b|আজ|কাল|আগামীকাল|সকাল|বিকাল|সন্ধ্যা|রাত|সপ্তাহ",
@@ -56,8 +114,10 @@ _TIME_HINT = re.compile(
 
 
 def _contains(text: str, word: str) -> bool:
-    if word.isascii() and word.replace(" ", "").isalnum() and len(word) <= 3:
-        return re.search(rf"\b{re.escape(word)}\b", text) is not None
+    """Latin words match whole words only (a plural "s"/"es" is allowed), so "ac" never matches "back" and "rat"
+    never matches "separate". Bangla words match as substrings (Bangla attaches case endings: ঢাকায়, মিরপুরে)."""
+    if word.isascii():
+        return re.search(rf"(?<![^\W_]){re.escape(word)}(?:e?s)?(?![^\W_])", text) is not None
     return word in text
 
 
@@ -79,14 +139,14 @@ def find_category(text: str, available_slugs: set[str]) -> str | None:
 
 def find_budget(text: str) -> int | None:
     digits = ascii_digits(text).replace("৳", "৳ ")
-    for pattern in (_BUDGET_MARKED, _BUDGET_CURRENCY):
+    for pattern in (_BUDGET_MARKED, _BUDGET_TRAILING, _BUDGET_CURRENCY):
         match = pattern.search(digits)
         if not match:
             continue
         number = next(g for g in match.groups() if g)
         value = int(number.replace(",", ""))
         tail = digits[match.end() - 12 : match.end()].lower()
-        if re.search(r"\d\s*k\b|thousand|হাজার", tail):
+        if re.search(r"\d\s*k\b|thousand|hajar|হাজার", tail):
             value *= 1000
         if MIN_BUDGET_BDT <= value <= MAX_BUDGET_BDT:
             return value
