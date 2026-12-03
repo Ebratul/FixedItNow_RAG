@@ -8,7 +8,10 @@ question rather than a wrong search.
 
 from __future__ import annotations
 
+import json
 import re
+from functools import cache
+from pathlib import Path
 
 from app.schemas import DIVISIONS, MAX_BUDGET_BDT, MIN_BUDGET_BDT
 from app.text import ascii_digits
@@ -121,10 +124,39 @@ def _contains(text: str, word: str) -> bool:
     return word in text
 
 
+@cache
+def _place_divisions() -> dict[str, frozenset[str]]:
+    """Every district, upazila and city thana name (English and Bangla) -> the division(s) it lies in.
+
+    Data: app/data/bd_locations.json, the same Bangladesh area tree as the API and the web app (8 divisions,
+    64 districts, upazilas and the Dhaka / Chattogram city thanas). The assistant filters by division, so a place
+    only tells us its division; names found in two divisions ("Kotwali") tell us nothing.
+    """
+    data = json.loads((Path(__file__).parent / "data" / "bd_locations.json").read_text(encoding="utf-8"))
+    places: dict[str, set[str]] = {}
+    for division in data["divisions"]:
+        for district in division["districts"]:
+            for node in [district, *district["upazilas"]]:
+                for name in {node["name"].lower(), node["name"].lower().replace("-", " "), node["bn"]}:
+                    if len(name) >= 4 and name not in {"sadar", "kotwali", "bandar"}:
+                        places.setdefault(name, set()).add(division["name"])
+    return {name: frozenset(divs) for name, divs in places.items()}
+
+
 def find_location(text: str) -> str | None:
     lowered = text.lower()
-    hits = [name for name, words in _DIVISION_WORDS.items() if any(_contains(lowered, w) for w in words)]
-    return hits[0] if len(hits) == 1 else None  # two divisions: ambiguous, ask
+    hits: set[str] = set()
+    explicit: set[str] = set()
+    for name, words in _DIVISION_WORDS.items():
+        found = [w for w in words if _contains(lowered, w)]
+        if found:
+            hits.add(name)
+            explicit.update(found)
+    # The hand-written words win over the full list: "Mirpur" is the Dhaka thana people mean, not the Kushtia upazila.
+    for place, divisions in _place_divisions().items():
+        if len(divisions) == 1 and place not in explicit and _contains(lowered, place):
+            hits |= divisions
+    return next(iter(hits)) if len(hits) == 1 else None  # two divisions: ambiguous, ask
 
 
 def find_category(text: str, available_slugs: set[str]) -> str | None:

@@ -40,3 +40,24 @@ def test_ambiguity_and_unknown_categories_are_not_guessed() -> None:
     assert "category" not in extract("plumber and electrician", SLUGS)
     assert "location" not in extract("dhaka or sylhet", SLUGS)
     assert "category" not in extract("electrician", {"plumbing"})
+
+
+@pytest.mark.parametrize(
+    ("text", "division"),
+    [
+        ("plumber in Panchlaish", "Chattogram"),
+        ("electrician uttara east", "Dhaka"),
+        ("ac servicing kaliakair", "Dhaka"),
+        ("painter in Sreemangal", "Sylhet"),
+        ("সাভারে ইলেকট্রিশিয়ান দরকার", "Dhaka"),
+        ("house shifting from Mirpur to Dhanmondi", "Dhaka"),
+    ],
+)
+def test_any_district_upazila_or_city_thana_gives_its_division(text: str, division: str) -> None:
+    assert extract(text, SLUGS).get("location") == division
+
+
+def test_places_in_two_divisions_are_not_guessed() -> None:
+    assert "location" not in extract("plumber in Kaliganj", SLUGS)  # Dhaka, Khulna and Rangpur divisions
+    assert "location" not in extract("plumber in Mirpur or Sylhet", SLUGS)
+
